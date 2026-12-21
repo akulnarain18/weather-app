@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather App</title>
+<style>
+  body { font-family: system-ui, sans-serif; text-align: center; margin-top: 60px; background: #0f172a; color: #e2e8f0; }
+  input, button { font-size: 1rem; padding: 8px 12px; }
+</style>
+
+<h1>Weather App</h1>
+<input id="city" placeholder="Enter a city" value="Chennai">
+<button id="search">Search</button>
+<p id="result"></p>
+
+<script>
+  const result = document.getElementById("result");
+
+  async function getWeather() {
+    const city = document.getElementById("city").value.trim();
+    if (!city) return;
+    result.textContent = "Loading...";
+    try {
+      const geo = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + encodeURIComponent(city));
+      const places = await geo.json();
+      if (!places.results) {
+        result.textContent = "City not found.";
+        return;
+      }
+      const { latitude, longitude, name, country } = places.results[0];
+      const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m`);
+      const { current } = await res.json();
+      result.textContent = `${name}, ${country}: ${current.temperature_2m}°C, humidity ${current.relative_humidity_2m}%, wind ${current.wind_speed_10m} km/h`;
+    } catch (error) {
+      result.textContent = "Couldn't get the weather. Check your internet.";
+    }
+  }
+
+  document.getElementById("search").addEventListener("click", getWeather);
+</script>

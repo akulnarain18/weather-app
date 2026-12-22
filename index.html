@@ -1,39 +1,128 @@
 <!DOCTYPE html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weather App</title>
 <style>
-  body { font-family: system-ui, sans-serif; text-align: center; margin-top: 60px; background: #0f172a; color: #e2e8f0; }
-  input, button { font-size: 1rem; padding: 8px 12px; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: system-ui, sans-serif; min-height: 100vh; color: #fff; overflow-x: hidden;
+         background: linear-gradient(#2563a8, #5a9bd5); }
+  body.clear  { background: linear-gradient(#1668c4, #6fb7ee); }
+  body.cloudy { background: linear-gradient(#4a5a6e, #8796a8); }
+  body.rain   { background: linear-gradient(#1f2d42, #4b607a); }
+  body.snow   { background: linear-gradient(#5b7a99, #9db4c8); }
+  body.storm  { background: linear-gradient(#17132b, #443c66); }
+  body.night  { background: linear-gradient(#070b1f, #27335c); }
+  main { position: relative; z-index: 1; max-width: 420px; margin: auto; padding: 24px 16px; text-align: center; }
+  form { display: flex; gap: 8px; }
+  input, button { font: inherit; border: 0; border-radius: 12px; padding: 12px 14px; }
+  input { flex: 1; min-width: 0; }
+  button { background: #fff; color: #173a66; cursor: pointer; transition: transform .1s; }
+  button:active { transform: scale(.94); }
+  #status { margin-top: 16px; }
+  #icon { font-size: 96px; margin-top: 24px; display: inline-block; animation: float 3s ease-in-out infinite; }
+  #temp { font-size: 96px; font-weight: 200; line-height: 1.1; }
+  .panel { background: rgba(0,0,0,.22); border-radius: 18px; padding: 6px 16px; margin-top: 20px; }
+  .row { display: flex; justify-content: space-between; padding: 10px 0; }
+  .row + .row { border-top: 1px solid rgba(255,255,255,.2); }
+  #weather.show { animation: rise .5s ease-out; }
+  .drop { position: fixed; top: -20px; pointer-events: none; animation: fall linear infinite; }
+  @keyframes float { 50% { transform: translateY(-12px); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+  @keyframes fall { to { transform: translateY(110vh); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } .drop { display: none; } }
 </style>
-
-<h1>Weather App</h1>
-<input id="city" placeholder="Enter a city" value="Chennai">
-<button id="search">Search</button>
-<p id="result"></p>
+</head>
+<body>
+<main>
+  <form id="form">
+    <input id="city" value="Chennai" placeholder="Enter a city" aria-label="City">
+    <button>Search</button>
+  </form>
+  <p id="status"></p>
+  <section id="weather" hidden>
+    <div id="icon"></div>
+    <h2 id="place"></h2>
+    <div id="temp"></div>
+    <p id="desc"></p>
+    <p id="details"></p>
+    <div class="panel" id="days"></div>
+  </section>
+</main>
 
 <script>
-  const result = document.getElementById("result");
+  const $ = id => document.getElementById(id);
+
+  // Turn Open-Meteo's weather code into a theme, icon and label
+  function describe(code, isDay) {
+    if (code === 0) return isDay ? ["clear", "☀️", "Clear"] : ["night", "🌙", "Clear"];
+    if (code <= 48) return ["cloudy", "☁️", "Cloudy"];
+    if (code >= 95) return ["storm", "⛈️", "Thunderstorm"];
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) return ["snow", "❄️", "Snow"];
+    return ["rain", "🌧️", "Rain"];
+  }
+
+  // Falling rain or snow
+  function animateSky(theme) {
+    document.querySelectorAll(".drop").forEach(d => d.remove());
+    if (!["rain", "storm", "snow"].includes(theme)) return;
+    for (let i = 0; i < 50; i++) {
+      const d = document.createElement("span");
+      d.className = "drop";
+      d.textContent = theme === "snow" ? "•" : "|";
+      d.style.left = Math.random() * 100 + "vw";
+      d.style.opacity = 0.3 + Math.random() * 0.5;
+      d.style.animationDuration = (theme === "snow" ? 5 : 0.8) + Math.random() + "s";
+      d.style.animationDelay = Math.random() * 3 + "s";
+      document.body.appendChild(d);
+    }
+  }
 
   async function getWeather() {
-    const city = document.getElementById("city").value.trim();
+    const city = $("city").value.trim();
     if (!city) return;
-    result.textContent = "Loading...";
+    $("status").textContent = "Loading...";
     try {
       const geo = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + encodeURIComponent(city));
       const places = await geo.json();
       if (!places.results) {
-        result.textContent = "City not found.";
+        $("status").textContent = "City not found. Check the spelling.";
         return;
       }
-      const { latitude, longitude, name, country } = places.results[0];
-      const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m`);
-      const { current } = await res.json();
-      result.textContent = `${name}, ${country}: ${current.temperature_2m}°C, humidity ${current.relative_humidity_2m}%, wind ${current.wind_speed_10m} km/h`;
+      const { latitude, longitude, name } = places.results[0];
+      const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5`);
+      const { current, daily } = await res.json();
+      const [theme, icon, label] = describe(current.weather_code, current.is_day);
+
+      document.body.className = theme;
+      $("icon").textContent = icon;
+      $("place").textContent = name;
+      $("temp").textContent = Math.round(current.temperature_2m) + "°";
+      $("desc").textContent = label;
+      $("details").textContent = `Humidity ${current.relative_humidity_2m}%, wind ${current.wind_speed_10m} km/h`;
+      $("days").innerHTML = daily.time.map((date, i) => {
+        const day = i === 0 ? "Today" : new Date(date + "T00:00").toLocaleDateString("en-IN", { weekday: "short" });
+        return `<div class="row"><span>${day}</span><span>${describe(daily.weather_code[i], 1)[1]}</span>
+          <span>${Math.round(daily.temperature_2m_min[i])}° / ${Math.round(daily.temperature_2m_max[i])}°</span></div>`;
+      }).join("");
+
+      $("status").textContent = "";
+      $("weather").hidden = false;
+      $("weather").classList.remove("show");
+      void $("weather").offsetWidth; // restart the animation
+      $("weather").classList.add("show");
+      animateSky(theme);
     } catch (error) {
-      result.textContent = "Couldn't get the weather. Check your internet.";
+      $("status").textContent = "Couldn't get the weather. Check your internet.";
     }
   }
 
-  document.getElementById("search").addEventListener("click", getWeather);
+  $("form").addEventListener("submit", event => {
+    event.preventDefault();
+    getWeather();
+  });
+  getWeather();
 </script>
+</body>
+</html>
